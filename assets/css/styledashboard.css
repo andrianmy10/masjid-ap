@@ -1,0 +1,183 @@
+:root {
+    --primary-custom: #008695; /* Warna utama (Dark Teal/Cyan) */
+    --secondary-color: #6c757d;
+    --info-color: #0dcaf0;
+    --dark-color: #212529;
+    --light-bg: #f3f4f6; /* Sedikit lebih gelap dari f8f9fa untuk kontras */
+}
+
+body {
+    font-family: 'Inter', sans-serif;
+    background-color: var(--light-bg);
+}
+
+/* PERUBAHAN FUTURISTIK & SIDEBAR */
+.sidebar {
+    width: 250px;
+    height: 100vh;
+    position: fixed;
+    top: 0;
+    left: 0;
+    background-color: var(--primary-custom); /* WARNA SIDEBAR BARU */
+    color: white;
+    padding: 1.5rem 1rem;
+    box-shadow: 4px 0 15px rgba(0, 134, 149, 0.4); /* Shadow Teal yang lebih kuat */
+    z-index: 1030;
+}
+.sidebar h4 {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.3) !important;
+}
+.content {
+    margin-left: 250px;
+    padding: 2rem;
+    transition: margin-left 0.3s;
+}
+.card {
+    border-radius: 16px; /* Radius lebih besar */
+    border: none;
+    overflow: hidden;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1); /* Shadow lebih tebal */
+    transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94); /* Transisi halus */
+}
+.nav-link {
+    color: rgba(255, 255, 255, 0.85); /* Visibility lebih baik */
+    padding: 0.75rem 1rem;
+    border-radius: 12px; /* Radius lebih besar */
+    transition: background-color 0.2s, color 0.2s, transform 0.2s;
+}
+.nav-link:hover {
+    transform: translateX(5px); /* Efek slide ringan */
+}
+.nav-link.active {
+    color: white;
+    background-color: #006b77; /* Warna aktif sedikit lebih gelap dari primary-custom */
+    font-weight: 600;
+}
+
+/* Styling GSAP Animations */
+.page-section {
+    opacity: 0;
+    transform: translateY(20px);
+}
+.stat-card {
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+.stat-card:hover {
+    transform: translateY(-8px) scale(1.02); /* Lift lebih signifikan */
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.2); /* Shadow yang lebih kuat saat hover */
+}
+
+/* Custom Modal Styling for Alert/Confirm */
+.custom-modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1050;
+}
+.custom-modal-content {
+    background-color: white;
+    padding: 30px;
+    border-radius: 16px;
+    max-width: 400px;
+    text-align: center;
+    box-shadow: 0 5px 25px rgba(0, 0, 0, 0.4);
+    transform: scale(0.8);
+}
+
+/* ===== CUSTOM COLOR OVERRIDES & RESPONSIVENESS ===== */
+.bg-primary-custom {
+    background-color: var(--primary-custom) !important;
+}
+
+/* Tombol Primary */
+.btn-primary {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--primary-custom);
+    --bs-btn-border-color: var(--primary-custom);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #006b77; /* Darker shade for hover */
+    --bs-btn-hover-border-color: #006b77;
+    --bs-btn-focus-shadow-rgb: 4, 131, 144; /* Custom focus color */
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #005259; /* Even darker shade for active */
+    --bs-btn-active-border-color: #005259;
+    border-radius: 8px; 
+}
+
+/* Logout button style */
+.btn-outline-light {
+        --bs-btn-color: rgba(255, 255, 255, 0.85);
+        --bs-btn-border-color: rgba(255, 255, 255, 0.4);
+        --bs-btn-hover-color: var(--primary-custom);
+        --bs-btn-hover-bg: white;
+        --bs-btn-hover-border-color: white;
+}
+
+/* Styling Calendar */
+#calendar {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    font-size: 0.9rem;
+}
+.day-name {
+    font-weight: 600;
+    color: var(--secondary-color);
+    padding-bottom: 8px;
+}
+.day-cell {
+    padding: 8px 4px;
+    border-radius: 8px;
+    margin: 2px;
+    cursor: pointer; /* Calendar cell clickable */
+    position: relative;
+}
+.day-cell:hover {
+    background-color: #e0f7fa; /* Warna hover ringan */
+}
+.day-cell.current-day {
+    background-color: var(--primary-custom);
+    color: white;
+    font-weight: 700;
+    box-shadow: 0 4px 10px rgba(0, 134, 149, 0.3);
+}
+.day-cell.has-note {
+    border: 2px solid var(--primary-custom);
+    font-weight: 600;
+}
+.note-indicator {
+    position: absolute;
+    bottom: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    background-color: red;
+    border-radius: 50%;
+}
+/* Style for the calendar note form */
+#calendarNoteFormCard {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: white;
+    z-index: 10;
+    display: none;
+    opacity: 0;
+    padding: 2rem;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.1);
+}
+/* FIX Chart.js responsiveness */
+#dataChartContainer {
+    position: relative;
+    height: 100%;
+    min-height: 350px;
+}
