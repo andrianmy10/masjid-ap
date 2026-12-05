@@ -17,7 +17,7 @@ class Google_drive {
         $this->client = new Google_Client();
 
         // 3. Load Service Account JSON
-        $this->client->setAuthConfig(APPPATH . 'credentials/masjid-ap-478905-6628dbe48c91.json');
+        $this->client->setAuthConfig(APPPATH . 'credentials/masjid-ap-516812-808abb94bf25.json');
 
         // 🔑 4. Domain Wide Delegation (meniru user asli Drive)
         $this->client->setSubject($this->user_to_impersonate);
@@ -61,7 +61,7 @@ class Google_drive {
 
         } catch (Exception $e) {
             log_message('error', 'Google Drive Upload Error: ' . $e->getMessage());
-            return false;
+            throw $e; 
         }
     }
 
@@ -87,7 +87,7 @@ class Google_drive {
 
         } catch (Exception $e) {
             log_message('error', 'Set Public Error: ' . $e->getMessage());
-            return false;
+            throw $e;
         }
     }
 

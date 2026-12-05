@@ -3,9 +3,13 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class AdminArea extends CI_Controller {
 
-    const FOTO_ARTIKEL_FOLDER_ID = '1LYYf4XeJl-YoALk08JIRLz7Bnou8zCPq'; 
+    const FOTO_ARTIKEL_FOLDER_ID  = '1LYYf4XeJl-YoALk08JIRLz7Bnou8zCPq'; 
     const VIDEO_ARTIKEL_FOLDER_ID = '1d9jE6y6iGsmWiOkGs2IGD9_wU73ETVmC';
-    const SPONSOR_FOLDER_ID = '1zTV01_3JN8gm_GwDzIaIoOrDEfieHTnU';
+    const SPONSOR_FOLDER_ID       = '1zTV01_3JN8gm_GwDzIaIoOrDEfieHTnU';
+
+    // Konfigurasi Cloudinary
+    const CLOUDINARY_CLOUD_NAME    = 'bipr6sti';
+    const CLOUDINARY_UPLOAD_PRESET = 'artikel_masjid'; // Pastikan sama persis dengan nama preset (Unsigned) di Cloudinary
 
     public function __construct()
     {
@@ -104,8 +108,8 @@ class AdminArea extends CI_Controller {
         $data_chart = [];
 
         foreach ($top5Artikel as $a) {
-            $label_chart[] = $a->judul; // Masukin judul ke sumbu X
-            $data_chart[] = $a->count_view;  // Masukin views ke sumbu Y
+            $label_chart[] = $a->judul;
+            $data_chart[] = $a->count_view;
         }
 
         $identitas = $this->M_website->getIdentitas();
@@ -154,7 +158,6 @@ class AdminArea extends CI_Controller {
             $row['nama'] = htmlspecialchars($u->nama);
             $row['username'] = '<div class="text-center">'.htmlspecialchars($u->username).'</div>';
 
-            // Ini yang bikin badge warna hijau/merah
             $row['status'] = $u->aktif 
                 ? '<span class="badge bg-success rounded-pill">Aktif</span>' 
                 : '<span class="badge bg-danger rounded-pill">Non-Aktif</span>';
@@ -186,13 +189,11 @@ class AdminArea extends CI_Controller {
             'aktif'    => $post['status']
         ];
 
-        // Hash password jika diisi
         if(!empty($post['password'])){
             $data['password'] = md5($post['password']);
         }
 
         if(empty($post['user_id'])){
-            // Tambah baru
             $insert = $this->m_user->insert($data);
             if($insert){
                 $this->session->set_flashdata('success', 'User berhasil ditambahkan.');
@@ -248,8 +249,6 @@ class AdminArea extends CI_Controller {
         $this->load->view('AdminArea/Artikel/footer.php');
     }
 
-    // Di file application/controllers/Admin.php (atau nama controller lu)
-
     public function getArtikels() {
         $artikel = $this->m_artikel->get_all();
         $data = [];
@@ -264,7 +263,6 @@ class AdminArea extends CI_Controller {
             $row['count_view'] = htmlspecialchars($u->count_view);
             $row['ts'] = htmlspecialchars($u->ts);
             
-            // --- UPDATE DI SINI ---
             $row['aksi'] = '
                 <div class="d-flex gap-1 justify-content-center">
                     <button class="btn btn-sm btn-info text-white btnKomentar" data-id="'.$u->art_id.'" title="Kelola Komentar">
@@ -306,7 +304,7 @@ class AdminArea extends CI_Controller {
             'ts'        => date('Y-m-d H:i:s')
         ];
 
-        // 3. Config Upload Lokal
+        // 3. Config Upload Sementara Lokal
         $config['upload_path']   = './uploads/';
         $config['allowed_types'] = 'gif|jpg|png|jpeg|webp|mp4|mkv|3gp|avi|mov';
         $config['max_size']      = 1048576; // 1GB
@@ -316,34 +314,47 @@ class AdminArea extends CI_Controller {
         }
         $this->upload->initialize($config);
 
-        // 4. PROSES UPLOAD FOTO HEADER (SATUAN)
+        // 4. PROSES UPLOAD HEADER (Video -> Google Drive, Foto -> Cloudinary)
         if ($this->upload->do_upload('userfile')) {
             $file_data = $this->upload->data();
             $file_path = $file_data['full_path'];
             $file_mime = $file_data['file_type'];
+            $is_video  = (strpos($file_mime, 'video/') !== FALSE);
 
-            $target_folder_id = (strpos($file_mime, 'video/') !== FALSE) ? self::VIDEO_ARTIKEL_FOLDER_ID : self::FOTO_ARTIKEL_FOLDER_ID;
-            $is_video = (strpos($file_mime, 'video/') !== FALSE);
+            try {
+                if ($is_video) {
+                    // Video tetap lempar ke Google Drive
+                    $drive_file_id = $this->google_drive->upload_file($file_path, $file_data['file_name'], $file_mime, self::VIDEO_ARTIKEL_FOLDER_ID);
+                    if (file_exists($file_path)) unlink($file_path);
 
-            // Upload ke Google Drive
-            $drive_file_id = $this->google_drive->upload_file($file_path, $file_data['file_name'], $file_mime, $target_folder_id);
-            unlink($file_path); // Hapus file lokal
-
-            if ($drive_file_id) {
-                $this->google_drive->set_file_public($drive_file_id);
-                $data['foto'] = $is_video ? "https://drive.google.com/file/d/" . $drive_file_id . "/preview" : "https://drive.google.com/thumbnail?id=" . $drive_file_id . "&sz=w1000";
-            } else {
-                echo json_encode(['status' => false, 'message' => 'Gagal upload file header ke Google Drive.']); return;
+                    if ($drive_file_id) {
+                        $this->google_drive->set_file_public($drive_file_id);
+                        $data['foto'] = "https://drive.google.com/file/d/" . $drive_file_id . "/preview";
+                    } else {
+                        echo json_encode(['status' => false, 'message' => 'Gagal upload video ke Google Drive.']);
+                        return;
+                    }
+                } else {
+                    // Foto lempar ke Cloudinary
+                    $cloudinary_url = $this->upload_to_cloudinary($file_path, $file_mime, $file_data['file_name']);
+                    if (file_exists($file_path)) unlink($file_path);
+                    $data['foto'] = $cloudinary_url;
+                }
+            } catch (Exception $e) {
+                if (file_exists($file_path)) unlink($file_path);
+                echo json_encode(['status' => false, 'message' => 'Error Upload Header: ' . $e->getMessage()]); 
+                return;
             }
         } else {
             // Jika gagal / gak ada file
             $error = $this->upload->display_errors('', '');
             if ($error != "You did not select a file to upload.") {
-                echo json_encode(['status' => false, 'message' => 'Upload gagal: ' . $error]); return;
+                echo json_encode(['status' => false, 'message' => 'Upload gagal: ' . $error]);
+                return;
             }
 
             if (!empty($art_id)) {
-                $artikel_lama = $this->m_artikel->get_artikel_by_id([$art_id]); // Perbaiki param karena lu bikin get_artikel_by_id pake where_in array
+                $artikel_lama = $this->m_artikel->get_artikel_by_id([$art_id]);
                 $data['foto'] = !empty($artikel_lama) ? $artikel_lama[0]->foto : NULL;
             } else {
                 $data['foto'] = NULL;
@@ -361,15 +372,16 @@ class AdminArea extends CI_Controller {
             $msg = $success ? 'Artikel berhasil diupdate.' : 'Gagal mengupdate artikel.';
         }
 
+        // Hapus foto galeri lama yang ditandai 'X' saat edit
         $deleted_media = $this->input->post('deleted_media');
         if (!empty($deleted_media) && is_array($deleted_media)) {
             foreach ($deleted_media as $med_id) {
-                $this->m_artikel->delete_media($med_id); // Hapus dari database tb_art_media
+                $this->m_artikel->delete_media($med_id);
             }
         }
 
         // =======================================================
-        // 6. PROSES MULTIPLE UPLOAD FOTO KONTEN (Ke art_media)
+        // 6. PROSES MULTIPLE UPLOAD FOTO KONTEN (Cloudinary -> art_media)
         // =======================================================
         if ($success && !empty($_FILES['foto_galeri']['name'][0])) {
             $filesCount = count($_FILES['foto_galeri']['name']);
@@ -377,7 +389,6 @@ class AdminArea extends CI_Controller {
 
             for ($i = 0; $i < $filesCount; $i++) {
                 if (!empty($_FILES['foto_galeri']['name'][$i])) {
-                    // Hack $_FILES buat CI3 multiple upload
                     $_FILES['file']['name']     = $_FILES['foto_galeri']['name'][$i];
                     $_FILES['file']['type']     = $_FILES['foto_galeri']['type'][$i];
                     $_FILES['file']['tmp_name'] = $_FILES['foto_galeri']['tmp_name'][$i];
@@ -391,27 +402,26 @@ class AdminArea extends CI_Controller {
                         $gFile_path = $gFile_data['full_path'];
                         $gFile_mime = $gFile_data['file_type'];
 
-                        // Upload gambar galeri ke Drive
-                        $gDrive_file_id = $this->google_drive->upload_file($gFile_path, $gFile_data['file_name'], $gFile_mime, self::FOTO_ARTIKEL_FOLDER_ID);
-                        unlink($gFile_path); 
+                        try {
+                            // Upload gambar galeri ke Cloudinary
+                            $link_galeri_url = $this->upload_to_cloudinary($gFile_path, $gFile_mime, $gFile_data['file_name']);
+                            if (file_exists($gFile_path)) unlink($gFile_path);
 
-                        if ($gDrive_file_id) {
-                            $this->google_drive->set_file_public($gDrive_file_id);
-                            $link_galeri_url = "https://drive.google.com/thumbnail?id=" . $gDrive_file_id . "&sz=w1000";
-
-                            // Siapkan array buat insert batch
                             $media_data[] = [
                                 'art_id'    => $art_id,
                                 'url_media' => $link_galeri_url,
                                 'userinput' => $this->session->userdata('username'),
                                 'ts'        => date('Y-m-d H:i:s')
                             ];
+                        } catch (Exception $e) {
+                            if (file_exists($gFile_path)) unlink($gFile_path); 
+                            echo json_encode(['status' => false, 'message' => 'Error Upload Galeri: ' . $e->getMessage()]);
+                            return;
                         }
                     }
                 }
             }
 
-            // Kalo array $media_data ada isinya, sikat insert ke database!
             if (!empty($media_data)) {
                 $this->m_artikel->insert_batch_media($media_data);
             }
@@ -423,10 +433,7 @@ class AdminArea extends CI_Controller {
 
     public function getArtikel($id){
         $artikel = $this->m_artikel->get_by_id($id);
-        
-        // BARU: Ambil juga foto-foto galeri kontennya
         $artikel->media = $this->m_artikel->get_media_by_article($id);
-        
         echo json_encode($artikel);
     }
 
@@ -443,15 +450,12 @@ class AdminArea extends CI_Controller {
 
     public function getCommentsByArtikel() {
         $art_id = $this->input->post('art_id');
-        // Join biar rapi, atau select biasa aja
-        // Asumsi tabel: comm_article (com_id, nama, komentar, art_id, ts)
         $this->db->order_by('ts', 'DESC');
         $data = $this->db->get_where('comm_article', ['art_id' => $art_id])->result();
         
         echo json_encode($data);
     }
 
-    // 2. Hapus Komentar
     public function deleteComment() {
         $com_id = $this->input->post('com_id');
         $this->db->where('com_id', $com_id);
@@ -460,10 +464,9 @@ class AdminArea extends CI_Controller {
         echo json_encode(['status' => $del]);
     }
 
-    // 3. Edit Komentar
     public function updateComment() {
         $com_id = $this->input->post('com_id');
-        $komentar = $this->input->post('komentar'); // Isi komentar baru
+        $komentar = $this->input->post('komentar');
         
         $this->db->where('com_id', $com_id);
         $upd = $this->db->update('comm_article', ['komentar' => $komentar]);
@@ -491,7 +494,6 @@ class AdminArea extends CI_Controller {
 
     public function addEditPrograms()
     {
-        // 1. Cek Login
         if(!$this->session->userdata('isLoggedIn')){
             header('Content-Type: application/json');
             echo json_encode(['status' => false, 'message' => 'Sesi Anda telah berakhir.']);
@@ -502,34 +504,26 @@ class AdminArea extends CI_Controller {
         $prog_id = $post['prog_id'];
         $is_edit = !empty($prog_id);
 
-        // 2. Siapkan Data (Hanya Text)
-        // Pastikan key sebelah kiri sesuai nama kolom di database 'tb_program'
         $data = [
-            'nama'      => $post['nama'],            // Input name="nama"
-            'deskripsi' => $post['deskripsi_program'] // Input name="deskripsi_program"
+            'nama'      => $post['nama'],
+            'deskripsi' => $post['deskripsi_program']
         ];
         
-        // 3. Eksekusi Insert / Update
         if (!$is_edit) {
-            // --- MODE TAMBAH ---
-            $data['userinput'] = $this->session->userdata('usr_id'); // Kolom user penginput
-            $data['ts'] = date('Y-m-d H:i:s'); // Timestamp
+            $data['userinput'] = $this->session->userdata('usr_id');
+            $data['ts'] = date('Y-m-d H:i:s');
             
             $insert = $this->m_program->insert($data);
             
             $status = $insert ? true : false;
             $msg = $insert ? "Program berhasil ditambahkan." : "Gagal menambahkan program.";
         } else {
-            // --- MODE EDIT ---
-            // Gak perlu update timestamp 'ts' kalau cuma edit data, kecuali ada kolom 'updated_at'
-            
             $update = $this->m_program->update($prog_id, $data);
             
             $status = $update ? true : false;
             $msg = $update ? "Program berhasil diperbarui." : "Gagal memperbarui program.";
         }
 
-        // 4. Return JSON
         header('Content-Type: application/json');
         echo json_encode(['status' => $status, 'message' => $msg]);
     }
@@ -609,19 +603,16 @@ class AdminArea extends CI_Controller {
             redirect('AdminArea');
         }
 
-        
         $identitas = $this->M_website->getIdentitas();
-        // DIUBAH: Ambil data dari m_sponsor
         $data = ['title' => 'Manage Sponsor | '. $identitas->nama_masjid, 'identitas' => $identitas];
-        $data['sponsors'] = $this->m_sponsor->get_all(); // Ambil data sponsor
+        $data['sponsors'] = $this->m_sponsor->get_all();
 
         $this->load->view('AdminArea/Sponsor/header.php', $data);
         $this->load->view('AdminArea/Sponsor/sidebar.php');
-        $this->load->view('AdminArea/Sponsor/v_sponsor.php', $data); // Kirim $data ke view
+        $this->load->view('AdminArea/Sponsor/v_sponsor.php', $data);
         $this->load->view('AdminArea/Sponsor/footer.php');
     }
 
-    // BARU: Fungsi untuk tambah/edit sponsor (Copy dari program)
     public function addEditSponsors()
     {
         if(!$this->session->userdata('isLoggedIn')){
@@ -632,23 +623,21 @@ class AdminArea extends CI_Controller {
 
         $post = $_POST; 
         $is_edit = !empty($post['sponsor_id']);
-        $logo_name = $post['old_logo'] ?? ''; // Ganti ke logo
+        $logo_name = $post['old_logo'] ?? '';
 
-        // 1. CEK JIKA ADA FILE BARU DIUPLOAD
-        if (!empty($_FILES['logo']['name'])) { // Ganti ke logo
-            
-            $config['upload_path']   = './uploads/logo/'; // Ganti ke folder logo
+        if (!empty($_FILES['logo']['name'])) {
+            $config['upload_path']   = './uploads/logo/';
             $config['allowed_types'] = 'gif|jpg|png|svg|jpeg';
             $config['max_size']      = 2048;
             $config['encrypt_name']  = TRUE;
             
             $this->upload->initialize($config);
 
-            if ($this->upload->do_upload('logo')) { // Ganti ke logo
+            if ($this->upload->do_upload('logo')) {
                 $logo_name_baru = $this->upload->data('file_name');
                 
                 if ($is_edit && !empty($post['old_logo'])) {
-                    @unlink('./uploads/logo/' . $post['old_logo']); // Hapus logo lama
+                    @unlink('./uploads/logo/' . $post['old_logo']);
                 }
                 
                 $logo_name = $logo_name_baru;
@@ -666,14 +655,12 @@ class AdminArea extends CI_Controller {
             return; 
         }
         
-        // 3. PROSES SIMPAN DATA
         $data = [
             'nama' => $post['nama'],
-            'logo' => $logo_name // Ganti ke logo
+            'logo' => $logo_name
         ];
         
         if (!$is_edit) {
-            // TAMBAH BARU
             $data['userinput'] = $this->session->userdata('usr_id');
             $data['ts'] = date('Y-m-d H:i:s');
             
@@ -681,8 +668,7 @@ class AdminArea extends CI_Controller {
             $status = $insert ? true : false;
             $msg = $insert ? "Sponsor berhasil ditambahkan." : "Gagal menambahkan sponsor.";
         } else {
-            // UPDATE (EDIT)
-            $update = $this->m_sponsor->update($post['sponsor_id'], $data); // Ganti ke sponsor_id
+            $update = $this->m_sponsor->update($post['sponsor_id'], $data);
             $status = $update ? true : false;
             $msg = $update ? "Sponsor berhasil diperbarui." : "Gagal memperbarui sponsor.";
         }
@@ -691,7 +677,6 @@ class AdminArea extends CI_Controller {
         echo json_encode(['status' => $status, 'message' => $msg]);
     }
 
-    // BARU: Fungsi untuk mengambil data sponsor (untuk modal edit)
     public function getSponsor($id)
     {
         if(!$this->session->userdata('isLoggedIn')){
@@ -705,7 +690,6 @@ class AdminArea extends CI_Controller {
         echo json_encode($sponsor);
     }
     
-    // BARU: Fungsi untuk menghapus sponsor
     public function deleteSponsor()
     {
         if(!$this->session->userdata('isLoggedIn')){
@@ -735,8 +719,6 @@ class AdminArea extends CI_Controller {
             redirect('AdminArea');
         }
 
-        // Membersihkan deklarasi data yang duplikat, hanya menggunakan satu.
-        
         $identitas = $this->M_website->getIdentitas();
         $data = [
             'title' => 'Manage Kategori | '. $identitas->nama_masjid,
@@ -744,18 +726,14 @@ class AdminArea extends CI_Controller {
             'identitas' => $identitas
         ]; 
 
-        // Catatan: Saya asumsikan path view Anda adalah 'AdminArea/Kategori/...'
         $this->load->view('AdminArea/Kategori/header.php', $data);
         $this->load->view('AdminArea/Kategori/sidebar.php');
         $this->load->view('AdminArea/Kategori/v_kategori.php'); 
         $this->load->view('AdminArea/Kategori/footer.php');
     }
 
-    // Fungsi ini menghasilkan JSON yang dibutuhkan DataTables
     public function getAllKategori() {
-        // PENTING: Untuk penggunaan production, selalu tambahkan proteksi akses di sini!
-
-        header('Content-Type: application/json'); // Penting untuk memastikan output adalah JSON
+        header('Content-Type: application/json');
         
         $kategori = $this->m_kategori->get_all();
         $data = [];
@@ -766,7 +744,6 @@ class AdminArea extends CI_Controller {
             $row['no'] = '<div class="text-center">'.$no++.'</div>';
             $row['nama'] = htmlspecialchars($u->nama);
             $row['ts'] = htmlspecialchars($u->ts);
-            // MEMPERBAIKI data-id dari art_id menjadi cat_id
             $row['aksi'] = '
                 <button class="btn btn-sm btn-warning btnEdit" data-id="'.$u->cat_id.'">
                     <i class="bi bi-pencil"></i>
@@ -779,7 +756,7 @@ class AdminArea extends CI_Controller {
         }
         
         echo json_encode(['data' => $data]);
-        exit; // BARIS KRITIS: Menghentikan eksekusi untuk memastikan tidak ada output tambahan
+        exit;
     }
     
     public function getKategoris() {
@@ -818,9 +795,7 @@ class AdminArea extends CI_Controller {
             'ts'   => date('Y-m-d H:i:s') 
         ];
 
-
         if(empty($post['cat_id'])){
-            // Tambah baru
             $insert = $this->m_kategori->insert($data);
             if($insert){
                 $this->session->set_flashdata('success', 'Kategori berhasil ditambahkan.');
@@ -839,20 +814,17 @@ class AdminArea extends CI_Controller {
         redirect('AdminArea/viewKategori');
     }
 
-
     public function deleteKategori()
     {
         $id = $this->input->post('id');
         if ($this->m_kategori->delete($id)) {
-            $this->session->set_flashdata('success', 'Kategori berhasil ditambahkan.');
+            $this->session->set_flashdata('success', 'Kategori berhasil dihapus.');
         } else {
-            $this->session->set_flashdata('error', 'Gagal menambahkan kategori.');
+            $this->session->set_flashdata('error', 'Gagal menghapus kategori.');
         }
 
         redirect ('AdminArea/viewKategori');
     }
-
-    
     /* End of Manage Kategori */
 
     /* Start of Manage Website */
@@ -868,7 +840,6 @@ class AdminArea extends CI_Controller {
             'website' => $identitas
         ]; 
 
-        // Catatan: Saya asumsikan path view Anda adalah 'AdminArea/Kategori/...'
         $this->load->view('AdminArea/Website/header.php', $data);
         $this->load->view('AdminArea/Website/sidebar.php');
         $this->load->view('AdminArea/Website/v_website.php'); 
@@ -877,55 +848,48 @@ class AdminArea extends CI_Controller {
 
     public function customizeIdentitas()
     {
-        // 1. Cek Login
         if (!$this->session->userdata('isLoggedIn')) {
             redirect('AdminArea');
         }
 
-        // 2. Ambil Data Text
         $data = [
             'nama_masjid'    => $this->input->post('hero_title'),
             'uraian_singkat' => $this->input->post('hero_subtitle'),
             'tentang_masjid' => $this->input->post('tentang_masjid'),
             'nama_mitra'     => $this->input->post('nama_mitra'),
             'tentang_mitra'  => $this->input->post('tentang_mitra'),
-            'footer_desc'     => $this->input->post('footer_desc'),
-            'urL_web_utama' => $this->input->post('website_yayasan'),
-            'no_telp'      => $this->input->post('no_telepon'),
-            'alamat'          => $this->input->post('alamat'),
-            'url_fb'   => $this->input->post('link_facebook'),
-            'url_ig'  => $this->input->post('link_instagram')
+            'footer_desc'    => $this->input->post('footer_desc'),
+            'urL_web_utama'  => $this->input->post('website_yayasan'),
+            'no_telp'        => $this->input->post('no_telepon'),
+            'alamat'         => $this->input->post('alamat'),
+            'url_fb'         => $this->input->post('link_facebook'),
+            'url_ig'         => $this->input->post('link_instagram')
         ];
 
         $uploadPath = FCPATH . 'assets/images/'; 
 
-        // CEK: Apakah folder ini ada? Kalau tidak ada, BUAT SEKARANG!
         if (!is_dir($uploadPath)) {
-            mkdir($uploadPath, 0777, true); // Create recursive directory
+            mkdir($uploadPath, 0777, true);
         }
 
-        // Konfigurasi Upload Dasar
         $config['upload_path']   = $uploadPath;
         $config['allowed_types'] = 'jpg|jpeg|png|svg|ico';
-        $config['max_size']      = 20480; // 10MB
+        $config['max_size']      = 20480;
         $config['encrypt_name']  = TRUE;
 
-        // Load library SATU KALI SAJA di awal
         $this->load->library('upload', $config);
 
         if (!empty($_FILES['website_logo']['name'])) {
-            $this->upload->initialize($config); // Reset config
+            $this->upload->initialize($config);
             if ($this->upload->do_upload('website_logo')) {
                 $data['logo_masjid'] = $this->upload->data('file_name');
             } else {
-                // Debugging: Biar tau errornya apa
                 echo "Error Logo: " . $this->upload->display_errors(); 
                 echo "<br>Path yang dicoba: " . $uploadPath;
                 die(); 
             }
         }
 
-        // --- B. Upload Icon ---
         if (!empty($_FILES['website_icon']['name'])) {
             $this->upload->initialize($config);
             if ($this->upload->do_upload('website_icon')) {
@@ -935,7 +899,6 @@ class AdminArea extends CI_Controller {
             }
         }
 
-        // --- C. Upload Hero Image ---
         if (!empty($_FILES['hero_img']['name'])) {
             $this->upload->initialize($config);
             if ($this->upload->do_upload('hero_img')) {
@@ -945,7 +908,6 @@ class AdminArea extends CI_Controller {
             }
         }
 
-        // --- D. Upload Foto Masjid ---
         if (!empty($_FILES['foto_masjid']['name'])) {
             $this->upload->initialize($config);
             if ($this->upload->do_upload('foto_masjid')) {
@@ -955,7 +917,6 @@ class AdminArea extends CI_Controller {
             }
         }
 
-        // --- E. Upload Foto Mitra ---
         if (!empty($_FILES['foto_mitra']['name'])) {
             $this->upload->initialize($config);
             if ($this->upload->do_upload('foto_mitra')) {
@@ -965,7 +926,6 @@ class AdminArea extends CI_Controller {
             }
         }
 
-        // 3. Update Database
         $update = $this->M_website->updateIdentitas($data);
 
         if($update) {
@@ -974,7 +934,7 @@ class AdminArea extends CI_Controller {
             $this->session->set_flashdata('error', 'Gagal memperbarui database.');
         }
 
-        redirect('admin/identitas'); // Sesuaikan redirect ke controller kamu
+        redirect('admin/identitas');
     }
     /* End of Manage Website */
 
@@ -986,11 +946,49 @@ class AdminArea extends CI_Controller {
     }
 
     /* ========================================
+       HELPER UPLOAD GAMBAR KE CLOUDINARY
+       ======================================== */
+    private function upload_to_cloudinary($file_path, $mime_type, $file_name)
+    {
+        $url = "https://api.cloudinary.com/v1_1/" . self::CLOUDINARY_CLOUD_NAME . "/image/upload";
+
+        $post_fields = [
+            'file'          => new CURLFile($file_path, $mime_type, $file_name),
+            'upload_preset' => self::CLOUDINARY_UPLOAD_PRESET
+        ];
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $post_fields);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+
+        $response = curl_exec($ch);
+        $error    = curl_error($ch);
+        curl_close($ch);
+
+        if ($error) {
+            throw new Exception('cURL Error: ' . $error);
+        }
+
+        $result = json_decode($response, true);
+
+        if (isset($result['secure_url'])) {
+            // Sisipkan f_auto,q_auto agar Cloudinary otomatis compress & konversi ke WebP
+            return str_replace('/upload/', '/upload/f_auto,q_auto/', $result['secure_url']);
+        } else {
+            $msg = isset($result['error']['message']) ? $result['error']['message'] : 'Gagal upload ke Cloudinary';
+            throw new Exception($msg);
+        }
+    }
+
+    /* ========================================
        FUNGSI UNTUK MEDIA / FOTO KONTEN ARTIKEL 
        ======================================== */
     public function insert_batch_media($data)
     {
-        return $this->db->insert_batch('art_media', $data); // Simpan banyak data sekaligus
+        return $this->db->insert_batch('art_media', $data);
     }
 
     public function get_media_by_article($art_id)
